@@ -253,6 +253,9 @@ class RepCounter {
   double? bottomSince;
   double? prevRaw;
   int jumpRejects = 0;
+  // bench: last few jump-filtered angles; their median gives the bottom / lockout depth
+  final List<double> benchAngleWin = [];
+  static const benchMedianN = int.fromEnvironment('BENCH_MEDIAN_N', defaultValue: 5);
   double? prevSmooth;
   double lastSpeedTime = 0;
   double speed = 0; // smoothed angular speed, deg/s
@@ -655,8 +658,10 @@ class RepCounter {
     }
     flareHalfSum += benchFlareNow; // _checkFlare only reads the flare from 50% depth on
     flareHalfN++;
-    // only a flare that LASTS rejects
-    if (benchFlareNow >= flareRejectLimit(e)) {
+    // only a flare that LASTS rejects, and only at the head end: from the side or the foot
+    // end the 2D torso-to-arm angle reads 99-178 deg on normal reps (dataset test), so
+    // those views keep the warning only (flareMax) and never reject
+    if (benchHeadEnd && benchFlareNow >= flareRejectLimit(e)) {
       flareOverSince ??= t;
       if (t - flareOverSince! >= flareRejectHold) benchFlared = true;
     } else {
@@ -932,6 +937,7 @@ class RepCounter {
     prevRaw = null;
     prevSmooth = null;
     jumpRejects = 0;
+    benchAngleWin.clear();
     speed = 0;
     needRest = true;
   }
@@ -989,7 +995,7 @@ class RepCounter {
     // bench only: decide flare / tuck on the average over the bottom of the rep
     if (isBench && flareBottomN >= 3) {
       final mean = flareBottomSum / flareBottomN;
-      if (mean >= flareRejectLimit(e)) benchFlared = true;
+      if (benchHeadEnd && mean >= flareRejectLimit(e)) benchFlared = true; // head end only
       if (benchHeadEnd && mean <= e.limit('tuckRejectHead', 0)) benchTucked = true;
     }
     // bench only: elbows flared out to the sides = shoulder joint at risk, do not count.
@@ -1166,6 +1172,7 @@ class RepCounter {
     prevRaw = null;
     prevSmooth = null;
     jumpRejects = 0;
+    benchAngleWin.clear();
     speed = 0;
     baseline.clear();
     repFaults.clear();
@@ -1208,6 +1215,14 @@ class RepCounter {
     frontSquatDbg = false;
     curlBlockSince.clear();
     curlNear = -1;
+  }
+
+  /// bench: median of the last [benchMedianN] jump-filtered angles (see perRaw in update)
+  double _benchMedian(double a) {
+    benchAngleWin.add(a);
+    if (benchAngleWin.length > benchMedianN) benchAngleWin.removeAt(0);
+    final v = [...benchAngleWin]..sort();
+    return v[v.length ~/ 2];
   }
 
   /// bad numbers (NaN) and one-frame tracking glitches must not move the angle
@@ -1401,8 +1416,11 @@ class RepCounter {
     // bench press are therefore read from the (jump-filtered) raw angle; the bottom hold
     // still stops a single bad frame from counting. Everything else (bar display, form
     // checks, ROM) keeps the smoothed depth. For every other exercise this is [per].
+    // (bench) the raw angle goes through a short median: on real video single frames jump
+    // (e.g. 6, 180, 15, 165 deg a few frames apart), which both blocked the bottom and broke
+    // the lockout; a median ignores such frames but follows a real touch within ~2 frames
     var perRaw = isBench
-        ? interp(angle, downA, upA, 100, 0).clamp(0.0, 100.0).toDouble()
+        ? interp(_benchMedian(angle), downA, upA, 100, 0).clamp(0.0, 100.0).toDouble()
         : per;
     curPer = per;
 

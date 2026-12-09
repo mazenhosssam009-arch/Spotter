@@ -240,18 +240,20 @@ void main() {
     expect(s.counter.repLabel, 'Good rep');
   });
 
-  test('bench: elbows flared wide are not counted, even with a slow push up', () {
+  test('bench: a wide flare outside the head end warns but still counts', () {
+    // flare is only judged at the head end (dataset test: side / foot-end views read
+    // 99-178 deg on normal reps). The head-end reject is covered by bench_views_sim_test.
     final s = _Sim()
-      ..pose = ((e) => benchFront(e, flareDeg: 120)) // far past the torso line
+      ..pose = ((e) => benchFront(e, flareDeg: 120)) // not read as the head end
       ..setup();
-    // slow push up: longer than the 0.6 s a warning is held, so only remembering the
-    // worst flare of the rep itself can still reject it
-    s.rep(up: 3);
+    s.move(145, 92, 1.2);
+    s.hold(92, 0.8);
+    expect(s.counter.shown, contains('Elbows flared wide'));
+    s.move(92, 145, 3); // slow push up
+    s.hold(145, 0.8);
 
-    expect(s.counter.count, 0);
-    expect(s.counter.repLabel, 'Rejected');
-    expect(s.counter.repDetail, 'Elbows flared wide');
-    expect(s.counter.setReps, 0);
+    expect(s.counter.count, 1); // counted, the flare stays a form warning
+    expect(s.counter.repLabel, isNot('Rejected'));
   });
 
   test('bench: a head/foot view with the hips above the shoulders still counts', () {
